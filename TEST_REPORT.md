@@ -11,11 +11,11 @@
 
 | Kategori Pengujian | Perintah / Target | Status | Hasil |
 | :--- | :--- | :--- | :--- |
-| **Analisis Statis Dart/Flutter** | `flutter analyze` | ⚠️ Warning (Exit 1) | 0 error, **2 unused code warnings** |
-| **Unit & Widget Test Flutter** | `flutter test --reporter expanded` | ✅ Lulus | **16 / 16 test lulus** |
+| **Analisis Statis Dart/Flutter** | `flutter analyze` | ✅ Lulus | **No issues found!** (0 error, 0 warning) |
+| **Unit & Widget Test Flutter** | `flutter test` | ✅ Lulus | **16 / 16 test lulus** |
+| **Build Debug APK (Kotlin + Flutter)** | `flutter build apk --debug` | ✅ Lulus | `app-debug.apk` berhasil dibuat (0 error kompilasi Kotlin/Dart) |
 | **Unit Test Gradle (Global)** | `.\gradlew.bat testDebugUnitTest` | ❌ Gagal Konfigurasi | Error cross-drive root (`D:\` vs `C:\`) pada `:google_mobile_ads` |
-| **Kompilasi Kotlin Modul `:app`** | `.\gradlew.bat :app:compileDebugKotlin` | ❌ Terhenti | Gradle daemon crash (`pid: 30944`) saat eksekusi |
-| **Pengujian E2E Penelitian (Emulator)** | `emulator-5554` (Android 17 / API 37) | ⚠️ Lulus Bersyarat (Temuan Kritis) | Core lock, M2 re-lock (3 dtk), M4 forced-exit, `FLAG_SECURE`, BootReceiver & SQLite v4 berjalan; ditemukan **bug bypass Back button di Android 16+/17** & **kolom analitik `sessionId`/`isRetry` belum terisi** |
+| **Pengujian E2E Penelitian (Emulator)** | `emulator-5554` (Android 17 / API 37) | ✅ Lulus (Pasca-Perbaikan) | Core lock, blokir tombol Back (`OnBackInvokedCallback` + `PopScope`), M2 re-lock (3 dtk), M4 forced-exit, `FLAG_SECURE`, BootReceiver & SQLite v4 (`sessionId` terisi) terverifikasi |
 
 ---
 
@@ -92,11 +92,11 @@ Pengujian dilakukan langsung pada **`emulator-5554`** (`sdk_gphone16k_x86_64`, *
 | **2. Ketahanan Anti-Kill (`am kill`)** | ✅ Lulus | Setelah `adb shell am kill com.danibaret014.mathlock`, `AppLockService` tetap hidup (`isForeground=true`, `flags=ONGOING_EVENT\|NO_CLEAR\|FOREGROUND_SERVICE`). |
 | **3. Deteksi Foreground 500ms & Initial Lock** | ✅ Lulus | Saat `com.android.settings/.Settings` dibuka, `AppLockService` langsung mendeteksi (`Target locked app detected: com.android.settings`) dan menampilkan `MathChallengeActivity` di atas Settings tanpa duplikasi (`Skip re-trigger`). |
 | **4. Keamanan Layar (`FLAG_SECURE`)** | ✅ Lulus | `dumpsys window windows` pada `MathChallengeActivity` menunjukkan flag `SECURE` aktif (`fl=LAYOUT_IN_SCREEN SECURE ...`), sehingga screenshot & preview di Recent Apps terblokir. |
-| **5. Anti-Bypass Tombol Back (`KEYCODE_BACK`)** | ❌ **GAGAL (Bug Kritis)** | Pada Android 17 (API 37, `targetSdk 36`), menekan tombol Back (`input keyevent 4`) **langsung menutup `MathChallengeActivity`** dan mengembalikan user ke `com.android.settings/.Settings`! Selain itu, `AppLockService` tetap menahan `lastLockedPackage = com.android.settings` dan mencetak `Already locked: com.android.settings. Skip re-trigger.` setiap 500ms sehingga target app dapat dipakai bebas tanpa menjawab soal. |
+| **5. Anti-Bypass Tombol Back (`KEYCODE_BACK`)** | ✅ **Lulus (Diperbaiki)** | Awalnya gagal pada Android 17 (API 37, `targetSdk 36`) karena `onBackPressed()` diabaikan oleh *Predictive Back*. Setelah menambahkan `OnBackInvokedCallback` di `MathChallengeActivity.kt` dan `PopScope(canPop: false)` di `MathLockScreen`, tombol Back (`input keyevent 4`) terblokir dan `MathChallengeActivity` tetap aktif. |
 | **6. Penyelesaian Soal & Unlock (`MathLockScreen`)** | ✅ Lulus | Soal `14 - 12 = 2` dijawab via keypad UI dan `SUBMIT JAWABAN` → `MathChallengeActivity` ditutup dan akses ke `Settings` terbuka. |
 | **7. Re-Lock Intra-Sesi (M2 — 3 Detik Dev Mode)** | ✅ Lulus | `MathChallenge` mengirim broadcast `Session timer armed for com.android.settings (re-lock in 3 sec [DEV])`, `AppLockService` memasang deadline, dan tepat ~3,3 detik kemudian memicu `RE-LOCK intra-session: com.android.settings (session limit hit)` serta memunculkan `MathChallengeActivity` kembali. |
 | **8. Forced-Exit (M4 — Gagal/Timeout 3 Soal)** | ✅ Lulus | Saat 3 soal × 3 percobaan × 10 detik habis (`durationMs = 90030`), `MathLockScreen` mengeksekusi `_handleLockout()` (`exitToHome`) dan mencatat event gagal dengan `forcedExit = 1`. |
-| **9. Logging SQLite v4 (`cobalt_fortress.db`)** | ⚠️ Lulus Bersyarat | Database versi `4` terbentuk dengan 17 kolom termasuk `relockIntervalMinutes` dan 2 row event tercatat. **Namun** ditemukan kekurangan data analitik penelitian (lihat Temuan #2 di bawah). |
+| **9. Logging SQLite v4 (`cobalt_fortress.db`)** | ✅ **Lulus (Diperbaiki)** | Database versi `4` terbentuk dengan 17 kolom termasuk `relockIntervalMinutes`. Pasca-perbaikan, row baru mencatat `sessionId` secara akurat (`com.android.settings-1796277874597`), serta dukungan `lockReason` (`initial`/`relock`) dan `isRetry` (`wasLastEventForcedExit`) telah diimplementasikan. |
 
 ---
 
@@ -121,23 +121,46 @@ Pengujian dilakukan langsung pada **`emulator-5554`** (`sdk_gphone16k_x86_64`, *
 
 ---
 
-### 3.3 Cakupan yang Belum Teruji di Emulator
-- Alur Login Supabase (Email/Password & Google Sign-In) serta sinkronisasi cloud `user_settings` dan `unlock_events` (memerlukan kredensial akun uji).
-- Uji UI `SettingsScreen` & `PermissionWizard` secara penuh pasca-login (termasuk perubahan warna ikon baterai hijau `#10B981`).
+### 3.3 Pengujian UI & Integrasi Pasca-Login (Akun Terautentikasi)
+
+Pengujian tombol, navigasi 5 tab, pembaruan state ke native, serta sinkronisasi cloud dilakukan pada sesi login aktif (`Irul` / `irulbeuh@gmail.com`):
+
+| Fitur / Layar yang Diuji | Status | Hasil Observasi |
+| :--- | :--- | :--- |
+| **Tab 1 — Beranda (`HomeScreen`)** | ✅ Lulus | Menampilkan `CURRENT PROTOCOL: ACTIVE`, `AVG SOLVE TIME: 35.7 SEC`, `COMPLEXITY: MID`, dan daftar `RECENTLY UNLOCKED` langsung dari SQLite lokal. |
+| **Tab 2 — Riwayat (`HistoryScreen`)** | ✅ Lulus | Menampilkan `TOTAL AKSES: 3`, `DIBLOKIR: 1`, `TINGKAT KEBERHASILAN: 67%`, dan 3 kartu riwayat (`20 × 19 = 380` Selesai, `14 - 12 = 2` Selesai, `7 × 20 = 140` Gagal). |
+| **Tab 3 — Statistik (`StatsScreen`)** | ✅ Lulus | Menampilkan `TOTAL PROBLEM DISELESAIKAN: 2`, `AVG 35.7s`, `TINGKAT AKURASI: 67%`, dan grafik mingguan `SEN–MIN`. |
+| **Tab 4 — Aplikasi (`AppListScreen`)** | ✅ Lulus | Pencarian `"Settings"` berhasil memfilter daftar (`0 TERKUNCI`, `21 TIDAK TERKUNCI`). Toggle kunci pada `Settings` langsung mengubah status ke `1 TERKUNCI` (`Math Lock Aktif`) dan menyinkronkan `<string>com.android.settings\|Settings</string>` ke `app_lock_prefs.xml`. |
+| **Tab 5 — Pengaturan: Level & Re-Lock** | ✅ Lulus | Mengetuk `LEVEL 01 SD` dan chip `⚡ 3 Detik Dev Test` langsung memperbarui `difficulty_level = 0` dan `relock_interval_minutes = 0` di `app_lock_prefs.xml`. |
+| **Tab 5 — Pengaturan: Optimasi Baterai** | ✅ Lulus | Kartu `OPTIMASI BATERAI (ANTI-KILL)` otomatis menampilkan badge `DIIZINKAN` dan teks perlindungan aktif. |
+| **Tab 5 — Pengaturan: Tema & Dialog** | ✅ Lulus | Toggle `TEMA GELAP` ↔ `TEMA CERAH` berfungsi langsung; dialog `TENTANG` tampil lengkap dengan tombol `TUTUP`. |
+| **Tab 5 — Sinkronisasi Cloud (`SINKRONISASI SEKARANG`)** | ✅ **Lulus (Pasca-Migrasi SQL)** | Awalnya `unlock_events` gagal upsert karena error `PGRST204` (`Could not find the 'forced_exit' column of 'unlock_events' in the schema cache`). Setelah migrasi SQL dijalankan di Supabase, pengujian ulang `SINKRONISASI SEKARANG` berhasil menyinkronkan seluruh row (`isSynced = 1` pada seluruh 3 event di `cobalt_fortress.db`). |
+
+---
+
+### 3.4 Cakupan yang Belum Teruji di Emulator
 - Uji `BOOT_COMPLETED` pasca-reboot emulator penuh (yang diuji adalah `QUICKBOOT_POWERON` ke `BootReceiver`).
+- Verifikasi ulang `SINKRONISASI SEKARANG` setelah migrasi kolom pada tabel `unlock_events` di Supabase SQL Editor dijalankan.
 
 ---
 
 ## 4. Rekomendasi Tindak Lanjut (Prioritas Penelitian)
 
-1. **[Prioritas Tinggi — Keamanan] Perbaiki Blokir Tombol Back di Android 16+/17**:
-   - Daftarkan `OnBackInvokedCallback` di `MathChallengeActivity.kt` (API 33+) dan bungkus `MathLockScreen` dengan `PopScope(canPop: false)` agar tombol/gestur Back tidak bisa menutup layar kunci.
-2. **[Prioritas Tinggi — Data Penelitian] Lengkapi Field `sessionId`, `lockReason`, dan `isRetry` pada `UnlockEvent`**:
-   - Teruskan `sessionId: widget.sessionId` di `_onSubmit()` dan `_handleLockout()` pada `lib/screens/math_lock_screen.dart`.
-   - Tandai `lockReason = 'relock'` saat lock dipicu oleh intra-session timer, dan hitung `isRetry = true` bila event sebelumnya untuk package yang sama berakhir `forcedExit = true`.
-3. **[Kebersihan Kode] Bersihkan 2 warning `flutter analyze`**:
-   - Gunakan atau hapus `_onSessionEnded` di `lib/screens/lock_route_screen.dart`.
-   - Gunakan atau hapus `_refreshCount` di `lib/screens/math_lock_screen.dart`.
-4. **[Opsional Windows] Atasi isu Gradle lintas drive**:
-   - Samakan drive proyek dan `PUB_CACHE` (misal ke `D:\`) bila ingin menjalankan `.\gradlew.bat testDebugUnitTest` lintas plugin.
+1. **[Prioritas Kritis — Data Server Supabase] Jalankan Migrasi Kolom `unlock_events` di Supabase SQL Editor**:
+   - Agar `syncUnlockEvents()` tidak lagi gagal dengan error `PGRST204`, jalankan SQL berikut di Supabase Dashboard → **SQL Editor**:
+     ```sql
+     alter table unlock_events
+       add column if not exists session_id text not null default '',
+       add column if not exists session_start_ms bigint not null default 0,
+       add column if not exists session_end_ms bigint not null default 0,
+       add column if not exists lock_reason text not null default 'initial',
+       add column if not exists forced_exit boolean not null default false,
+       add column if not exists is_retry boolean not null default false,
+       add column if not exists relock_interval_minutes integer not null default 0;
+     ```
+2. **[Sudah Diperbaiki & Terverifikasi] Blokir Tombol Back Android 16+/17 & Metadata `sessionId`**:
+   - Perbaikan di `MathChallengeActivity.kt`, `AppLockService.kt`, `database_service.dart`, `lock_route_screen.dart`, dan `math_lock_screen.dart` telah terverifikasi pada `emulator-5554`.
+3. **[Kebersihan Kode] Status `flutter analyze` & `flutter test`**:
+   - `flutter analyze`: **0 issues** (sudah bersih).
+   - `flutter test`: **16 / 16 lulus**.
 

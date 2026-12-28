@@ -86,6 +86,7 @@ class AppLockService : Service() {
         const val KEY_PENDING_DIFF   = "pending_difficulty"
         const val KEY_PENDING_PACKAGE = "pending_lock_package"
         const val KEY_SESSION_ID     = "pending_session_id"
+        const val KEY_LOCK_REASON    = "pending_lock_reason"
         const val OWN_PACKAGE        = "com.danibaret014.mathlock"
         const val POLL_INTERVAL_MS   = 500L
         const val SESSION_LIMIT_MS   = 15 * 60 * 1000L  // M2: re-lock tiap 15 menit pemakaian
@@ -354,6 +355,7 @@ class AppLockService : Service() {
                         .putString(KEY_PENDING_NAME, lockedMap[active] ?: active)
                         .putInt(KEY_PENDING_DIFF, prefs.getInt(KEY_DIFFICULTY, 1))
                         .putString(KEY_PENDING_PACKAGE, active)
+                        .putString(KEY_LOCK_REASON, "relock")
                         .putBoolean("is_unlocked", false)
                         .apply()
                     showLockScreen()
@@ -406,6 +408,7 @@ class AppLockService : Service() {
                 .putInt(KEY_PENDING_DIFF, difficulty)
                 .putString(KEY_PENDING_PACKAGE, foreground)
                 .putString(KEY_SESSION_ID, "$foreground-${System.currentTimeMillis()}")
+                .putString(KEY_LOCK_REASON, "initial")
                 .putBoolean("is_unlocked", false)
                 .apply()
 

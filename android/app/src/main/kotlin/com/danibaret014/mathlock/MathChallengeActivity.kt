@@ -2,8 +2,11 @@ package com.danibaret014.mathlock
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +21,8 @@ import io.flutter.plugin.common.MethodChannel
  */
 class MathChallengeActivity : FlutterActivity() {
 
+    private var backInvokedCallback: OnBackInvokedCallback? = null
+
     companion object {
         private const val CHANNEL = "com.example.mathlockv2/lock"
         /** package → epoch ms kapan re-lock intra-sesi harus memicu (dibaca AppLockService) */
@@ -28,6 +33,29 @@ class MathChallengeActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // Prevent screenshots and hide content in recent-apps screen
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+        // Android 13+ (API 33+) Predictive Back bypasses onBackPressed().
+        // Register an OnBackInvokedCallback that consumes back gestures/keys.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback {
+                // Intentionally empty: user must solve the math challenge.
+            }
+            backInvokedCallback = callback
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backInvokedCallback?.let {
+                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it)
+            }
+            backInvokedCallback = null
+        }
+        super.onDestroy()
     }
 
     /** Tell Flutter to start at the /lock route so only the lock screen renders. */
@@ -47,7 +75,8 @@ class MathChallengeActivity : FlutterActivity() {
                             "appName"     to appName,
                             "difficulty"  to difficulty,
                             "packageName" to prefs.getString(AppLockService.KEY_PENDING_PACKAGE, "")!!,
-                            "sessionId"   to prefs.getString(AppLockService.KEY_SESSION_ID, "")!!
+                            "sessionId"   to prefs.getString(AppLockService.KEY_SESSION_ID, "")!!,
+                            "lockReason"  to (prefs.getString(AppLockService.KEY_LOCK_REASON, "initial") ?: "initial")
                         ))
                     }
                     "dismissLock" -> {

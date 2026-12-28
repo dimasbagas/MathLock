@@ -169,6 +169,22 @@ class DatabaseService {
     );
   }
 
+  /// Cek apakah event terakhir untuk [packageName] berakhir forced-exit (M4 retry detection).
+  Future<bool> wasLastEventForcedExit(String packageName) async {
+    if (packageName.isEmpty) return false;
+    final database = await db;
+    final rows = await database.query(
+      'unlock_events',
+      columns: ['forcedExit'],
+      where: 'packageName = ?',
+      whereArgs: [packageName],
+      orderBy: 'timestamp DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    return (rows.first['forcedExit'] as int?) == 1;
+  }
+
   // ── Read ──────────────────────────────────────────────────────────────────
 
   /// Ambil N event terbaru.

@@ -125,6 +125,7 @@ class MathLockScreen extends StatefulWidget {
   final String packageName;    // untuk logging ke database
   final int difficultyLevel;   // 0=SD, 1=SMP, 2=SMA
   final String sessionId;      // M2: "<package>-<startMs>" dari native service
+  final String lockReason;     // initial | relock
   final VoidCallback onUnlocked;
   final VoidCallback? onDismiss;
 
@@ -137,6 +138,7 @@ class MathLockScreen extends StatefulWidget {
     this.packageName = '',
     this.difficultyLevel = 1,
     this.sessionId = '',
+    this.lockReason = 'initial',
     required this.onUnlocked,
     this.onDismiss,
   });
@@ -158,7 +160,6 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
   int _secondsLeft = 10;
   int _currentQuestionIndex = 1;
   int _attemptsLeft = 3;
-  int _refreshCount = 0;          // M2: setiap refresh makan 1 nyawa
   Timer? _countdownTimer;
 
   @override
@@ -232,19 +233,25 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
   }
 
   Future<void> _handleLockout() async {
+    final db = DatabaseService();
     final relockInterval = await PreferencesService().getRelockInterval();
+    final isRetry = await db.wasLastEventForcedExit(widget.packageName);
+    final now = DateTime.now().millisecondsSinceEpoch;
     // Simpan event gagal ke database — M4: forced-exit + retry detection
-    await DatabaseService().insertEvent(UnlockEvent(
+    await db.insertEvent(UnlockEvent(
       packageName:           widget.packageName,
       appName:               widget.appName,
-      timestamp:             DateTime.now().millisecondsSinceEpoch,
+      timestamp:             now,
       success:               false,
       attempts:              _attempts,
-      durationMs:            DateTime.now().millisecondsSinceEpoch - _startTimeMs,
+      durationMs:            now - _startTimeMs,
       formula:               _question['question'] as String,
       answer:                _question['answer']   as int,
+      sessionId:             widget.sessionId,
+      lockReason:            widget.lockReason,
       forcedExit:            true,
-      sessionEndMs:          DateTime.now().millisecondsSinceEpoch,
+      isRetry:               isRetry,
+      sessionEndMs:          now,
       relockIntervalMinutes: relockInterval,
     ));
 
@@ -293,9 +300,11 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
     if (userAnswer == _question['answer']) {
       _countdownTimer?.cancel();
       setState(() => _isSuccess = true);
+      final db = DatabaseService();
       final relockInterval = await PreferencesService().getRelockInterval();
+      final isRetry = await db.wasLastEventForcedExit(widget.packageName);
       // Simpan event sukses ke database
-      await DatabaseService().insertEvent(UnlockEvent(
+      await db.insertEvent(UnlockEvent(
         packageName:           widget.packageName,
         appName:               widget.appName,
         timestamp:             DateTime.now().millisecondsSinceEpoch,
@@ -304,6 +313,9 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
         durationMs:            DateTime.now().millisecondsSinceEpoch - _startTimeMs,
         formula:               _question['question'] as String,
         answer:                _question['answer']   as int,
+        sessionId:             widget.sessionId,
+        lockReason:            widget.lockReason,
+        isRetry:               isRetry,
         relockIntervalMinutes: relockInterval,
       ));
       Future.delayed(const Duration(milliseconds: 600), () {
@@ -332,7 +344,6 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
     if (_attemptsLeft <= 1) return;  // nyawa terakhir tidak boleh dipakai untuk refresh
     setState(() {
       _attemptsLeft--;
-      _refreshCount++;
       _question = generateQuestion(widget.difficultyLevel);
       _input = '';
       _isError = false;
@@ -345,8 +356,10 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
     final theme = Theme.of(context);
     final size = MediaQuery.of(context).size;
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: theme.scaffoldBackgroundColor,
       body: Stack(
         children: [
           AmbientGlow.primary(
@@ -457,6 +470,7 @@ class _MathLockScreenState extends State<MathLockScreen> with SingleTickerProvid
             ),
           ),
         ],
+      ),
       ),
     );
   }
